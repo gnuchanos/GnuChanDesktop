@@ -32,9 +32,10 @@ def build() -> None:
         raise RuntimeError(f"C compiler not found: {compiler}")
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
     flags = os.environ.get("CFLAGS", "-O2").split()
+    lang_source = Path(__file__).resolve().parent / "gnuchan_lang.c"
     run([
         compiler, *flags, "-std=c11", "-Wall", "-Wextra", "-Wpedantic",
-        "-Wformat=2", "-o", str(PROGRAM), str(SOURCE), "-lX11",
+        "-Wformat=2", "-o", str(PROGRAM), str(SOURCE), str(lang_source), "-lX11",
     ])
     print(f"Built {PROGRAM}")
 

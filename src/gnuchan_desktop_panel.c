@@ -17,6 +17,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "gnuchan_lang.h"
+
 #define APP_NAME "GnuChan Desktop"
 #define VERSION "1.2.3"
 #define MAX_MONITORS 32
@@ -60,7 +62,6 @@ typedef struct {
 
 typedef enum {
     POPUP_NONE,
-    POPUP_THEME,
     POPUP_WALLPAPER_MODE,
     POPUP_BACKGROUND_COLOR,
     POPUP_RESOLUTION,
@@ -100,7 +101,6 @@ typedef struct {
     bool status_error;
 } App;
 
-static const char *const THEMES[] = {"gnuchan", "dark", "light", "system"};
 static const char *const ROTATIONS[] = {"normal", "left", "right", "inverted"};
 static const char *const WALLPAPER_MODES[] = {"fill", "fit", "center", "tile"};
 
@@ -113,6 +113,18 @@ static const Palette PALETTES[] = {
      "#E5E8F0", "#C7CDD9", "#3A6684"},
     {"#202020", "#2B2B2B", "#EEEEEE", "#AAAAAA", "#80BFFF",
      "#404040", "#666666", "#3A6684"},
+    {"#161e27", "#27323f", "#ebf0f5", "#a4b4c6", "#55a5ff",
+     "#303c4b", "#5e82aa", "#40566f"},
+    {"#17231a", "#28382c", "#ebf2ed", "#a5bdab", "#5bd27a",
+     "#314435", "#61966f", "#41634a"},
+    {"#271e16", "#3f3127", "#f5efeb", "#c6b2a3", "#ff9c52",
+     "#4b3b2f", "#aa7e5d", "#6f543f"},
+    {"#252214", "#3b3623", "#f4f2e9", "#c1ba9f", "#e7c43c",
+     "#47412c", "#a09053", "#695f39"},
+    {"#27181a", "#3f292c", "#f5eced", "#c6a7ab", "#ff6678",
+     "#4b3235", "#aa666e", "#6f4449"},
+    {"#271a20", "#3f2c35", "#f5edf1", "#c6abb7", "#ff78b7",
+     "#4b353f", "#aa6e8a", "#6f495b"},
 };
 
 static void set_error(char *buffer, size_t size, const char *format, ...)
@@ -247,6 +259,37 @@ static int parse_monitor_value(char *name, char *value, Monitor *monitor,
     return 0;
 }
 
+static void strip_trailing_comment(char *value)
+{
+    if (!value || !*value)
+        return;
+    if (value[0] == '"') {
+        char *p = value + 1;
+        while (*p) {
+            if (*p == '\\' && p[1]) {
+                p += 2;
+                continue;
+            }
+            if (*p == '"') {
+                p++;
+                while (*p == ' ' || *p == '\t')
+                    p++;
+                if (*p == '#')
+                    *p = '\0';
+                return;
+            }
+            p++;
+        }
+        return;
+    }
+    for (char *p = value; *p; p++) {
+        if (*p == '#') {
+            *p = '\0';
+            return;
+        }
+    }
+}
+
 static int unquote_config_value(char *value, int line_number,
                                 char *error, size_t error_size)
 {
@@ -296,6 +339,8 @@ static int parse_config_text(char *text, Settings *settings,
         *equal = '\0';
         char *key = trim(line);
         char *value = trim(equal + 1);
+        strip_trailing_comment(value);
+        value = trim(value);
         if (unquote_config_value(value, line_number, error, error_size) != 0)
             return -1;
         if (!*key || seen_count >= 128) {
@@ -329,11 +374,7 @@ static int parse_config_text(char *text, Settings *settings,
                      sizeof(settings->background_color), "%s",
                      *value ? value : DEFAULT_COLOR);
         } else if (strcmp(key, "theme") == 0) {
-            if (!member_of(value, THEMES, 4)) {
-                set_error(error, error_size, "Config line %d: invalid theme.",
-                          line_number);
-                return -1;
-            }
+            /* ThemeColor is controlled globally by GnuChanSettings; keep for compat. */
             snprintf(settings->theme, sizeof(settings->theme), "%s", value);
         } else if (strcmp(key, "wallpaper_mode") == 0) {
             if (!member_of(value, WALLPAPER_MODES, 4)) {
@@ -647,9 +688,8 @@ static int validate_settings(const Settings *settings, const Monitor *monitors,
 {
     int enabled = 0, primary = 0;
     if (!member_of(settings->wallpaper_mode, WALLPAPER_MODES, 4) ||
-        !member_of(settings->theme, THEMES, 4) ||
         !valid_color(settings->background_color)) {
-        set_error(error, error_size, "Invalid wallpaper mode, theme, or color.");
+        set_error(error, error_size, "Invalid wallpaper mode or color.");
         return -1;
     }
     if (settings->wallpaper[0] && access(settings->wallpaper, R_OK) != 0) {
@@ -858,6 +898,18 @@ static int palette_index(const char *theme)
         return 2;
     if (strcmp(theme, "system") == 0)
         return 3;
+    if (strcmp(theme, "blue") == 0)
+        return 4;
+    if (strcmp(theme, "green") == 0)
+        return 5;
+    if (strcmp(theme, "orange") == 0)
+        return 6;
+    if (strcmp(theme, "yellow") == 0)
+        return 7;
+    if (strcmp(theme, "red") == 0)
+        return 8;
+    if (strcmp(theme, "pink") == 0)
+        return 9;
     return 0;
 }
 
@@ -1030,7 +1082,6 @@ static void draw_layout(App *app, const Palette *palette)
 static int popup_item_count(const App *app)
 {
     switch (app->popup) {
-    case POPUP_THEME:
     case POPUP_WALLPAPER_MODE:
     case POPUP_BACKGROUND_COLOR:
         return 4;
@@ -1050,8 +1101,6 @@ static int popup_item_count(const App *app)
 static const char *popup_item_text(const App *app, int item)
 {
     switch (app->popup) {
-    case POPUP_THEME:
-        return THEMES[item];
     case POPUP_WALLPAPER_MODE:
         return WALLPAPER_MODES[item];
     case POPUP_BACKGROUND_COLOR: {
@@ -1075,8 +1124,6 @@ static const char *popup_item_text(const App *app, int item)
 static const char *popup_current_value(const App *app)
 {
     switch (app->popup) {
-    case POPUP_THEME:
-        return app->settings.theme;
     case POPUP_WALLPAPER_MODE:
         return app->settings.wallpaper_mode;
     case POPUP_BACKGROUND_COLOR:
@@ -1145,8 +1192,6 @@ static void draw(App *app)
     char version[32];
     snprintf(version, sizeof(version), "v%s", VERSION);
     draw_text(app, 190, 32, version, palette->muted);
-    draw_button(app, app->width - 270, 14, 125, 30, "Theme  v", palette);
-    draw_text(app, app->width - 136, 34, app->settings.theme, palette->accent);
     draw_button(app, app->width - 86, 14, 66, 30, "Refresh", palette);
 
     draw_text(app, 22, 68, "Wallpaper path", palette->muted);
@@ -1299,9 +1344,6 @@ static void select_popup_item(App *app, int item)
 {
     const char *value = popup_item_text(app, item);
     switch (app->popup) {
-    case POPUP_THEME:
-        snprintf(app->settings.theme, sizeof(app->settings.theme), "%s", value);
-        break;
     case POPUP_WALLPAPER_MODE:
         snprintf(app->settings.wallpaper_mode,
                  sizeof(app->settings.wallpaper_mode), "%s", value);
@@ -1432,10 +1474,6 @@ static void handle_click(App *app, int x, int y)
         return;
     if (y >= app->height - 46 && x >= app->width - 165) {
         apply_and_save(app);
-        return;
-    }
-    if (y < 46 && x >= app->width - 270 && x < app->width - 145) {
-        open_popup(app, POPUP_THEME, -1, app->width - 270, 14);
         return;
     }
     if (y < 46 && x >= app->width - 90) {
@@ -1637,8 +1675,29 @@ static int run_gui(const char *config_path, Settings *settings)
     return 0;
 }
 
+
+static void apply_system_theme(Settings *settings) {
+    typedef struct { const char *name; const char *desktop_theme; const char *bg; } P;
+    static const P presets[] = {
+        {"Purple","gnuchan","#1a0b2e"},{"Black","dark","#101010"},{"White","light","#ffffff"},
+        {"Gray","dark","#101010"},{"Blue","blue","#161e27"},{"Green","green","#17231a"},
+        {"Orange","orange","#271e16"},{"Yellow","yellow","#252214"},{"Red","red","#27181a"},{"Pink","pink","#271a20"},
+    };
+    char sys[1024]; const char *xdg=getenv("XDG_CONFIG_HOME"), *home=getenv("HOME");
+    if(xdg&&*xdg) snprintf(sys,sizeof(sys),"%s/GnuChanSettings/system.conf",xdg);
+    else if(home&&*home) snprintf(sys,sizeof(sys),"%s/.config/GnuChanSettings/system.conf",home);
+    else return;
+    FILE *f=fopen(sys,"r"); if(!f) return; char line[512],name[64]="Purple";
+    while(fgets(line,sizeof(line),f)){char *q=line; while(*q==' '||*q=='\t')q++; if(strncmp(q,"ThemeColor",10)!=0) continue; char *eq=strchr(q,'='); if(!eq) continue; char *v=eq+1; while(*v==' '||*v=='\t'||*v=='"'||*v=='\'')v++; size_t n=strcspn(v," \t\r\n\"'#;,"); if(n>0&&n<sizeof(name)){memcpy(name,v,n);name[n]='\0';} break;}
+    fclose(f);
+    for(size_t i=0;i<sizeof(presets)/sizeof(presets[0]);i++){ if(strcmp(presets[i].name,name)!=0) continue;
+        snprintf(settings->theme,sizeof(settings->theme),"%s",presets[i].desktop_theme);
+        snprintf(settings->background_color,sizeof(settings->background_color),"%s",presets[i].bg);
+        return; }
+}
 int main(int argc, char **argv)
 {
+    gnuchan_lang_init();
     char config_path[MAX_PATH];
     get_config_path(config_path, sizeof(config_path));
     bool check_config = false, apply_saved = false;
@@ -1671,6 +1730,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "%s: %s\n", APP_NAME, error);
         return 2;
     }
+    apply_system_theme(&settings);
     if (check_config) {
         printf("Config OK: %s\n", config_path);
         return 0;
