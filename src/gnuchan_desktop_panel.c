@@ -20,7 +20,7 @@
 #include "gnuchan_lang.h"
 
 #define APP_NAME "GnuChan Desktop"
-#define VERSION "1.2.3"
+#define VERSION "1.1"
 #define MAX_MONITORS 32
 #define MAX_MODES 128
 #define MAX_PATH 4096
@@ -937,6 +937,16 @@ static void draw_button(App *app, int x, int y, int width, int height,
                    pixel_for(app, palette->border));
     XDrawRectangle(app->display, app->draw_target, app->gc, x, y,
                    (unsigned)width, (unsigned)height);
+    XSetForeground(app->display, app->gc, pixel_for(app, palette->foreground));
+    XDrawLine(app->display, app->draw_target, app->gc, x + 1, y + 1,
+              x + width - 2, y + 1);
+    XDrawLine(app->display, app->draw_target, app->gc, x + 1, y + 1,
+              x + 1, y + height - 2);
+    XSetForeground(app->display, app->gc, pixel_for(app, palette->background));
+    XDrawLine(app->display, app->draw_target, app->gc, x + 1, y + height - 2,
+              x + width - 2, y + height - 2);
+    XDrawLine(app->display, app->draw_target, app->gc, x + width - 2, y + 1,
+              x + width - 2, y + height - 2);
     draw_text(app, x + 10, y + height / 2 + 5, label, palette->foreground);
 }
 
@@ -1188,12 +1198,20 @@ static void draw(App *app)
 {
     const Palette *palette = &PALETTES[palette_index(app->settings.theme)];
     fill_rect(app, 0, 0, app->width, app->height, palette->background);
+    fill_rect(app, 8, 8, app->width - 16, 40, palette->panel);
+    XSetForeground(app->display, app->gc, pixel_for(app, palette->border));
+    XDrawRectangle(app->display, app->draw_target, app->gc, 8, 8,
+                   (unsigned)(app->width - 17), 39);
     draw_text(app, 22, 32, "GnuChan Desktop", palette->foreground);
     char version[32];
     snprintf(version, sizeof(version), "v%s", VERSION);
     draw_text(app, 190, 32, version, palette->muted);
     draw_button(app, app->width - 86, 14, 66, 30, "Refresh", palette);
 
+    fill_rect(app, 12, 54, app->width - 24, 126, palette->panel);
+    XSetForeground(app->display, app->gc, pixel_for(app, palette->border));
+    XDrawRectangle(app->display, app->draw_target, app->gc, 12, 54,
+                   (unsigned)(app->width - 25), 125);
     draw_text(app, 22, 68, "Wallpaper path", palette->muted);
     draw_input(app, 22, 76, app->width - 250, 32, app->settings.wallpaper,
                app->focus == 1, palette);
@@ -1212,6 +1230,12 @@ static void draw(App *app)
     draw_button(app, 302, 140, 125, 32, "Style  v", palette);
     draw_button(app, 439, 140, 110, 32, "Side by side", palette);
     draw_button(app, 561, 140, 110, 32, "Stack down", palette);
+    fill_rect(app, 12, 186, app->width - 24, app->height - 242,
+              palette->background);
+    XSetForeground(app->display, app->gc, pixel_for(app, palette->border));
+    XDrawRectangle(app->display, app->draw_target, app->gc, 12, 186,
+                   (unsigned)(app->width - 25),
+                   (unsigned)(app->height - 243));
     draw_text(app, 22, 194, "Drag screens to position; primary display is marked with *.",
               palette->muted);
 
@@ -1641,6 +1665,13 @@ static int run_gui(const char *config_path, Settings *settings)
             draw(&app);
             break;
         case MotionNotify:
+            while (XPending(display)) {
+                XEvent next;
+                XPeekEvent(display, &next);
+                if (next.type != MotionNotify || next.xmotion.window != event.xmotion.window) break;
+                XNextEvent(display, &next);
+                event = next;
+            }
             if (app.dragging) {
                 Monitor *m = &app.monitors[app.drag_monitor];
                 double scale = app.layout_scale > 0.02 ? app.layout_scale : 0.02;

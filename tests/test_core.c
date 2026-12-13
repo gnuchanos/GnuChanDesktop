@@ -6,16 +6,16 @@ int main(void)
 {
     char error[256] = "";
     App app = {.width = 900, .height = 700};
-    strcpy(app.settings.theme, "gnuchan");
-    open_popup(&app, POPUP_THEME, -1, 630, 14);
+    strcpy(app.settings.wallpaper_mode, "fill");
+    open_popup(&app, POPUP_WALLPAPER_MODE, -1, 630, 14);
     if (app.popup_rows != 4 || app.popup_x + app.popup_width > app.width) {
-        fputs("Theme dropdown geometry is invalid.\n", stderr);
+        fputs("Wallpaper mode dropdown geometry is invalid.\n", stderr);
         return 1;
     }
-    select_popup_item(&app, 2);
-    if (strcmp(app.settings.theme, "light") != 0 ||
+    select_popup_item(&app, 1);
+    if (strcmp(app.settings.wallpaper_mode, "fit") != 0 ||
         app.popup != POPUP_NONE) {
-        fputs("Theme dropdown selection failed.\n", stderr);
+        fputs("Wallpaper mode dropdown selection failed.\n", stderr);
         return 1;
     }
 

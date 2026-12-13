@@ -1,11 +1,12 @@
 #!/bin/sh
 set -eu
 
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 PROGRAM=${1:-./build/GnuChanDesktop}
 TEMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TEMP_DIR"' EXIT HUP INT TERM
 
-test "$("$PROGRAM" --version)" = "1.2.3"
+test "$("$PROGRAM" --version)" = "$(cat "$ROOT/VERSION")"
 
 cat >"$TEMP_DIR/valid.conf" <<'EOF'
 wallpaper=

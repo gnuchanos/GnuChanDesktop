@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = Path(__file__).resolve().parent / "gnuchan_desktop_panel.c"
 BUILD_DIR = ROOT / "build"
 PROGRAM = BUILD_DIR / "GnuChanDesktop"
-VERSION = "1.2.3"
+VERSION = "1.1"
 
 
 def run(command: list[str], *, cwd: Path = ROOT) -> None:
@@ -49,7 +49,8 @@ def test() -> None:
     run([
         compiler, *flags, "-std=c11", "-Wall", "-Wextra", "-Wpedantic",
         "-Wformat=2", "-o", str(test_program),
-        str(ROOT / "tests" / "test_core.c"), "-lX11",
+        str(ROOT / "tests" / "test_core.c"),
+        str(Path(__file__).resolve().parent / "gnuchan_lang.c"), "-lX11",
     ])
     run([str(test_program)])
     run(["sh", "tests/test_panel.sh", str(PROGRAM)])

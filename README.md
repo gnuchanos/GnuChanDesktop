@@ -94,4 +94,4 @@ The source defaults used by GnuChanSettings are in `src/config/config.conf`.
 
 ## Version
 
-1.2.3
+1.1
