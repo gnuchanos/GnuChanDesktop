@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
+#include "gnuchan_crash_notify.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
@@ -78,6 +79,7 @@ typedef struct {
     int width;
     int height;
     Settings settings;
+    char config_path[MAX_PATH];
     Monitor monitors[MAX_MONITORS];
     int monitor_count;
     int scroll;
@@ -194,6 +196,11 @@ static void settings_defaults(Settings *settings)
 
 static void get_config_path(char *path, size_t size)
 {
+    const char *xdg = getenv("XDG_CONFIG_HOME");
+    if (xdg && *xdg) {
+        snprintf(path, size, "%s/gnuchan-desktop/panel.conf", xdg);
+        return;
+    }
     const char *home = getenv("HOME");
     if (!home || !*home)
         home = "/tmp";
@@ -429,14 +436,28 @@ static int read_config(const char *path, Settings *settings,
         set_error(error, error_size, "Error reading config '%s'.", path);
         return -1;
     }
-    if (length == 65536 && fgetc(file) != EOF) {
+    int too_large = 0;
+    if (length == 65536) {
+        too_large = fgetc(file) != EOF;
+        if (ferror(file)) {
+            free(text);
+            fclose(file);
+            set_error(error, error_size, "Error reading config '%s'.", path);
+            return -1;
+        }
+    }
+    if (too_large) {
         free(text);
         fclose(file);
         set_error(error, error_size, "Config file is too large.");
         return -1;
     }
     text[length] = '\0';
-    fclose(file);
+    if (fclose(file) != 0) {
+        free(text);
+        set_error(error, error_size, "Error closing config '%s'.", path);
+        return -1;
+    }
     int result = parse_config_text(text, settings, error, error_size);
     free(text);
     return result;
@@ -1036,7 +1057,7 @@ static void layout_metrics(App *app, double *scale, int *left, int *top)
 
 static void draw_layout(App *app, const Palette *palette)
 {
-    int x = 20, y = 206, width = app->width - 40, height = 170;
+    int x = 20, y = 216, width = app->width - 40, height = 170;
     fill_rect(app, x, y, width, height, palette->panel);
     XSetForeground(app->display, app->gc, pixel_for(app, palette->border));
     XDrawRectangle(app->display, app->draw_target, app->gc, x, y,
@@ -1198,53 +1219,53 @@ static void draw(App *app)
 {
     const Palette *palette = &PALETTES[palette_index(app->settings.theme)];
     fill_rect(app, 0, 0, app->width, app->height, palette->background);
-    fill_rect(app, 8, 8, app->width - 16, 40, palette->panel);
+    fill_rect(app, 8, 8, app->width - 16, 48, palette->panel);
     XSetForeground(app->display, app->gc, pixel_for(app, palette->border));
     XDrawRectangle(app->display, app->draw_target, app->gc, 8, 8,
-                   (unsigned)(app->width - 17), 39);
-    draw_text(app, 22, 32, "GnuChan Desktop", palette->foreground);
+                   (unsigned)(app->width - 17), 47);
+    draw_text(app, 22, 36, "GnuChan Desktop", palette->foreground);
     char version[32];
     snprintf(version, sizeof(version), "v%s", VERSION);
-    draw_text(app, 190, 32, version, palette->muted);
-    draw_button(app, app->width - 86, 14, 66, 30, "Refresh", palette);
+    draw_text(app, 190, 36, version, palette->muted);
+    draw_button(app, app->width - 86, 16, 66, 32, "Refresh", palette);
 
-    fill_rect(app, 12, 54, app->width - 24, 126, palette->panel);
+    fill_rect(app, 12, 64, app->width - 24, 126, palette->panel);
     XSetForeground(app->display, app->gc, pixel_for(app, palette->border));
-    XDrawRectangle(app->display, app->draw_target, app->gc, 12, 54,
+    XDrawRectangle(app->display, app->draw_target, app->gc, 12, 64,
                    (unsigned)(app->width - 25), 125);
-    draw_text(app, 22, 68, "Wallpaper path", palette->muted);
-    draw_input(app, 22, 76, app->width - 250, 32, app->settings.wallpaper,
+    draw_text(app, 22, 78, "Wallpaper path", palette->muted);
+    draw_input(app, 22, 86, app->width - 250, 32, app->settings.wallpaper,
                app->focus == 1, palette);
-    draw_button(app, app->width - 216, 76, 96, 32, "Default", palette);
-    draw_button(app, app->width - 112, 76, 92, 32, "Clear", palette);
-    draw_text(app, 22, 132, "Background color", palette->muted);
-    draw_input(app, 22, 140, 120, 32, app->settings.background_color,
+    draw_button(app, app->width - 216, 86, 96, 32, "Default", palette);
+    draw_button(app, app->width - 112, 86, 92, 32, "Clear", palette);
+    draw_text(app, 22, 142, "Background color", palette->muted);
+    draw_input(app, 22, 150, 120, 32, app->settings.background_color,
                app->focus == 2, palette);
-    fill_rect(app, 154, 140, 32, 32, app->settings.background_color);
+    fill_rect(app, 154, 150, 32, 32, app->settings.background_color);
     XSetForeground(app->display, app->gc, pixel_for(app, palette->border));
-    XDrawRectangle(app->display, app->draw_target, app->gc, 154, 140, 32, 32);
-    draw_button(app, 198, 140, 92, 32, "Color  v", palette);
+    XDrawRectangle(app->display, app->draw_target, app->gc, 154, 150, 32, 32);
+    draw_button(app, 198, 150, 92, 32, "Color  v", palette);
     char wallpaper_style[64];
     snprintf(wallpaper_style, sizeof(wallpaper_style), "Style: %s",
              app->settings.wallpaper_mode);
-    draw_button(app, 302, 140, 125, 32, "Style  v", palette);
-    draw_button(app, 439, 140, 110, 32, "Side by side", palette);
-    draw_button(app, 561, 140, 110, 32, "Stack down", palette);
-    fill_rect(app, 12, 186, app->width - 24, app->height - 242,
+    draw_button(app, 302, 150, 125, 32, "Style  v", palette);
+    draw_button(app, 439, 150, 110, 32, "Side by side", palette);
+    draw_button(app, 561, 150, 110, 32, "Stack down", palette);
+    fill_rect(app, 12, 196, app->width - 24, app->height - 252,
               palette->background);
     XSetForeground(app->display, app->gc, pixel_for(app, palette->border));
-    XDrawRectangle(app->display, app->draw_target, app->gc, 12, 186,
+    XDrawRectangle(app->display, app->draw_target, app->gc, 12, 196,
                    (unsigned)(app->width - 25),
-                   (unsigned)(app->height - 243));
-    draw_text(app, 22, 194, "Drag screens to position; primary display is marked with *.",
+                   (unsigned)(app->height - 253));
+    draw_text(app, 22, 204, "Drag screens to position; primary display is marked with *.",
               palette->muted);
 
     draw_layout(app, palette);
     char monitor_title[96];
     snprintf(monitor_title, sizeof(monitor_title), "Connected monitors (%d)",
              app->monitor_count);
-    draw_text(app, 22, 400, monitor_title, palette->accent);
-    int visible_rows = (app->height - 460) / 34;
+    draw_text(app, 22, 410, monitor_title, palette->accent);
+    int visible_rows = (app->height - 470) / 34;
     if (visible_rows < 1)
         visible_rows = 1;
     for (int visible = 0; visible < visible_rows; visible++) {
@@ -1252,7 +1273,7 @@ static void draw(App *app)
         if (i >= app->monitor_count)
             break;
         Monitor *m = &app->monitors[i];
-        int row_y = 410 + visible * 34;
+        int row_y = 420 + visible * 34;
         draw_button(app, 22, row_y, 105, 28,
                     m->enabled ? "[x] Enabled" : "[ ] Disabled", palette);
         draw_text(app, 140, row_y + 19, m->name, palette->foreground);
@@ -1267,7 +1288,7 @@ static void draw(App *app)
                     m->primary ? "* Primary" : "Primary", palette);
     }
     if (app->monitor_count > visible_rows)
-        draw_text(app, app->width - 130, 400, "Scroll for more",
+        draw_text(app, app->width - 130, 410, "Scroll for more",
                   palette->muted);
     int footer_y = app->height - 44;
     fill_rect(app, 18, footer_y - 10, app->width - 36, 1, palette->border);
@@ -1337,7 +1358,7 @@ static void arrange(App *app, bool vertical)
 
 static int visible_rows(App *app)
 {
-    int rows = (app->height - 460) / 34;
+    int rows = (app->height - 470) / 34;
     return rows < 1 ? 1 : rows;
 }
 
@@ -1355,8 +1376,7 @@ static void apply_and_save(App *app)
         return;
     }
     char config_path[MAX_PATH];
-    get_config_path(config_path, sizeof(config_path));
-    if (write_config(config_path, &app->settings, app->monitors,
+    if (write_config(app->config_path, &app->settings, app->monitors,
                      app->monitor_count, error, sizeof(error)) != 0) {
         set_status(app, true, "%s", error);
         return;
@@ -1428,7 +1448,7 @@ static void key_input(App *app, XKeyEvent *event)
 {
     KeySym symbol;
     char bytes[33];
-    int count = XLookupString(event, bytes, sizeof(bytes), &symbol, NULL);
+    int count = XLookupString(event, bytes, sizeof(bytes) - 1, &symbol, NULL);
     char *target = app->focus == 1 ? app->settings.wallpaper
                                    : app->settings.background_color;
     size_t capacity = app->focus == 1 ? sizeof(app->settings.wallpaper)
@@ -1447,12 +1467,12 @@ static void key_input(App *app, XKeyEvent *event)
 
 static void drag_begin(App *app, int x, int y)
 {
-    if (y < 206 || y > 376 || !enabled_count(app))
+    if (y < 216 || y > 386 || !enabled_count(app))
         return;
     double scale;
     int left, top;
     layout_metrics(app, &scale, &left, &top);
-    int layout_x = 20, layout_y = 206, layout_w = app->width - 40;
+    int layout_x = 20, layout_y = 216, layout_w = app->width - 40;
     int layout_h = 170;
     int total_w = 1, total_h = 1;
     for (int i = 0; i < app->monitor_count; i++) {
@@ -1500,48 +1520,48 @@ static void handle_click(App *app, int x, int y)
         apply_and_save(app);
         return;
     }
-    if (y < 46 && x >= app->width - 90) {
+    if (y >= 16 && y < 48 && x >= app->width - 90) {
         refresh_monitors(app);
         return;
     }
-    if (y >= 76 && y < 108 && x >= 22 && x < app->width - 250) {
+    if (y >= 86 && y < 118 && x >= 22 && x < app->width - 250) {
         app->focus = 1;
         return;
     }
-    if (y >= 76 && y < 108 && x >= app->width - 224 && x < app->width - 116) {
+    if (y >= 86 && y < 118 && x >= app->width - 224 && x < app->width - 116) {
         default_wallpaper(app->settings.wallpaper, sizeof(app->settings.wallpaper));
         set_status(app, app->settings.wallpaper[0] == '\0',
                    app->settings.wallpaper[0] ? "Default wallpaper selected."
                                               : "No default wallpaper found.");
         return;
     }
-    if (y >= 76 && y < 108 && x >= app->width - 116) {
+    if (y >= 86 && y < 118 && x >= app->width - 116) {
         app->settings.wallpaper[0] = '\0';
         app->focus = 0;
         return;
     }
-    if (y >= 140 && y < 172 && x >= 22 && x < 145) {
+    if (y >= 150 && y < 182 && x >= 22 && x < 145) {
         app->focus = 2;
         return;
     }
-    if (y >= 140 && y < 172 && x >= 198 && x < 290) {
-        open_popup(app, POPUP_BACKGROUND_COLOR, -1, 198, 140);
+    if (y >= 150 && y < 182 && x >= 198 && x < 290) {
+        open_popup(app, POPUP_BACKGROUND_COLOR, -1, 198, 150);
         return;
     }
-    if (y >= 140 && y < 172 && x >= 302 && x < 427) {
-        open_popup(app, POPUP_WALLPAPER_MODE, -1, 302, 140);
+    if (y >= 150 && y < 182 && x >= 302 && x < 427) {
+        open_popup(app, POPUP_WALLPAPER_MODE, -1, 302, 150);
         return;
     }
-    if (y >= 140 && y < 172 && x >= 439 && x < 549) {
+    if (y >= 150 && y < 182 && x >= 439 && x < 549) {
         arrange(app, false);
         return;
     }
-    if (y >= 140 && y < 172 && x >= 561 && x < 671) {
+    if (y >= 150 && y < 182 && x >= 561 && x < 671) {
         arrange(app, true);
         return;
     }
-    if (y >= 410 && y < app->height - 50) {
-        int visible_row = (y - 410) / 34;
+    if (y >= 420 && y < app->height - 50) {
+        int visible_row = (y - 420) / 34;
         int index = app->scroll + visible_row;
         if (index < 0 || index >= app->monitor_count)
             return;
@@ -1557,9 +1577,9 @@ static void handle_click(App *app, int x, int y)
                     }
             }
         } else if (x >= 250 && x < 380 && m->mode_count) {
-            open_popup(app, POPUP_RESOLUTION, index, 250, 410 + visible_row * 34);
+            open_popup(app, POPUP_RESOLUTION, index, 250, 420 + visible_row * 34);
         } else if (x >= 510 && x < 625) {
-            open_popup(app, POPUP_ROTATION, index, 510, 410 + visible_row * 34);
+            open_popup(app, POPUP_ROTATION, index, 510, 420 + visible_row * 34);
         } else if (x >= 640 && x < 740 && m->enabled) {
             for (int i = 0; i < app->monitor_count; i++)
                 app->monitors[i].primary = i == index;
@@ -1592,6 +1612,10 @@ static int run_gui(const char *config_path, Settings *settings)
     App app;
     memset(&app, 0, sizeof(app));
     app.settings = *settings;
+    int config_length = snprintf(app.config_path, sizeof(app.config_path),
+                                 "%s", config_path);
+    if (config_length < 0 || config_length >= (int)sizeof(app.config_path))
+        return 2;
     app.width = 1000;
     app.height = 760;
     app.layout_scale = 1.0;
@@ -1642,11 +1666,20 @@ static int run_gui(const char *config_path, Settings *settings)
                 draw(&app);
             break;
         case ConfigureNotify:
-            if (event.xconfigure.width != app.width ||
-                event.xconfigure.height != app.height) {
-                resize_backbuffer(&app, event.xconfigure.width,
-                                  event.xconfigure.height);
-                draw(&app);
+            {
+                int width = event.xconfigure.width;
+                int height = event.xconfigure.height;
+                XEvent newer;
+                while (XCheckTypedWindowEvent(display, app.window,
+                                              ConfigureNotify, &newer)) {
+                    width = newer.xconfigure.width;
+                    height = newer.xconfigure.height;
+                }
+                if (width > 0 && height > 0 &&
+                    (width != app.width || height != app.height)) {
+                    resize_backbuffer(&app, width, height);
+                    draw(&app);
+                }
             }
             break;
         case ButtonPress:
@@ -1657,7 +1690,7 @@ static int run_gui(const char *config_path, Settings *settings)
                     app.scroll + visible_rows(&app) < app.monitor_count)
                     app.scroll++;
             } else if (event.xbutton.button == Button1) {
-                if (event.xbutton.y >= 206 && event.xbutton.y <= 376)
+                if (event.xbutton.y >= 216 && event.xbutton.y <= 386)
                     drag_begin(&app, event.xbutton.x, event.xbutton.y);
                 if (!app.dragging)
                     handle_click(&app, event.xbutton.x, event.xbutton.y);
@@ -1728,6 +1761,7 @@ static void apply_system_theme(Settings *settings) {
 }
 int main(int argc, char **argv)
 {
+    (void)gnuchan_crash_notify_install("GnuChanDesktop");
     gnuchan_lang_init();
     char config_path[MAX_PATH];
     get_config_path(config_path, sizeof(config_path));
@@ -1746,8 +1780,15 @@ int main(int argc, char **argv)
             check_config = true;
         else if (strcmp(argv[i], "--apply-saved") == 0)
             apply_saved = true;
-        else if (strcmp(argv[i], "--config") == 0 && i + 1 < argc)
-            snprintf(config_path, sizeof(config_path), "%s", argv[++i]);
+        else if (strcmp(argv[i], "--config") == 0 && i + 1 < argc) {
+            const char *requested_path = argv[++i];
+            int length = snprintf(config_path, sizeof(config_path), "%s",
+                                  requested_path);
+            if (length < 0 || (size_t)length >= sizeof(config_path)) {
+                fprintf(stderr, "%s: config path is too long.\n", APP_NAME);
+                return 2;
+            }
+        }
         else {
             fprintf(stderr, "%s: unknown or incomplete option '%s'.\n",
                     APP_NAME, argv[i]);
@@ -1775,6 +1816,11 @@ int main(int argc, char **argv)
         }
         merge_saved(monitors, count, &settings);
         if (apply_settings(&settings, monitors, count, error, sizeof(error)) != 0) {
+            fprintf(stderr, "%s: %s\n", APP_NAME, error);
+            return 2;
+        }
+        if (write_config(config_path, &settings, monitors, count,
+                         error, sizeof(error)) != 0) {
             fprintf(stderr, "%s: %s\n", APP_NAME, error);
             return 2;
         }
